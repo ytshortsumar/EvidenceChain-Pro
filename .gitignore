@@ -1,0 +1,21 @@
+# --- IGNORE DATABASE & LOGS ---
+evidence_log.txt
+evidence_log_BACKUP.txt
+cases.txt
+officers.txt
+
+# --- IGNORE EVIDENCE FILES ---
+evidence_locker/
+evidence_locker_BACKUP/
+test_evidence_locker/
+test_evidence_locker_BACKUP/
+
+# --- IGNORE SECURITY KEYS ---
+*.pem
+
+# --- IGNORE PYTHON SYSTEM FILES ---
+__pycache__/
+*.pyc
+
+# --- IGNORE TEST REPORTS ---
+Report_*.pdf

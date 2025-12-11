@@ -1,0 +1,100 @@
+===================================================================
+   EVIDENCECHAIN PRO - COMPREHENSIVE MANUAL TESTING GUIDE
+===================================================================
+Use this document to validate the security, integrity, and logic 
+of the EvidenceChain system.
+
+SECTION 1: ACCESS CONTROL (The Gatekeeper)
+-------------------------------------------------------------------
+[TC-01] Register New Officer
+   ACTION: Login as Admin > Click "Register Officer" > Enter User/Pass > Save Key to USB.
+   EXPECT: Success message. Key file (.pem) appears on USB.
+
+[TC-02] Duplicate User Check
+   ACTION: Try to register the exact same username again.
+   EXPECT: Error: "Officer already exists!"
+
+[TC-03] Empty Field Validation
+   ACTION: Click "Save" without typing a username or password.
+   EXPECT: Error: "Username and Password cannot be empty!"
+
+[TC-04] Window Spam Prevention
+   ACTION: Click "Register Officer" button 10 times very fast.
+   EXPECT: Only ONE window opens (no clutter).
+
+[TC-05] Valid Login
+   ACTION: Officer Login > Enter correct credentials.
+   EXPECT: Dashboard opens with "Logged in as: [Name]".
+
+
+SECTION 2: EVIDENCE LOGGING (Core Logic)
+-------------------------------------------------------------------
+[TC-06] Unique ID Enforcement
+   ACTION: Log evidence with ID "CASE-101". Try to log NEW evidence with "CASE-101" again.
+   EXPECT: Error: "ID Exists! Use Update Evidence instead."
+
+[TC-07] Partial Match Safety
+   ACTION: Log ID "100". Then try to log ID "1".
+   EXPECT: System accepts "1". (It does not confuse 1 with 100).
+
+[TC-08] Digital Signature (Success)
+   ACTION: Fill form > Select the CORRECT private key file (.pem).
+   EXPECT: "Success: Record Signed & Saved".
+
+[TC-09] Digital Signature (Failure)
+   ACTION: Fill form > Select a WRONG key file (or random text file).
+   EXPECT: "Error: Invalid Key" or Audit later shows "FORGED SIGNATURE".
+
+
+SECTION 3: DIGITAL LOCKER (The "Hacker" Tests)
+-------------------------------------------------------------------
+[TC-10] Photo Upload
+   ACTION: Log evidence > Click "Upload" > Select an image (e.g., gun.jpg).
+   EXPECT: File is copied to 'evidence_locker' folder.
+
+[TC-11] The "Photoshop" Attack
+   ACTION: 
+     1. Go to 'evidence_locker' folder in Windows Explorer.
+     2. Open the uploaded photo in Paint.
+     3. Draw a red line on it and Save.
+     4. Go to App > Click "4. Verify Log Integrity".
+   EXPECT: RED ALERT: "⛔ EVIDENCE TAMPERED (File content changed!)"
+
+[TC-12] The "Deletion" Attack
+   ACTION: Delete the photo file from 'evidence_locker'. Run Verify.
+   EXPECT: RED ALERT: "⚠️ EVIDENCE MISSING (File not found)".
+
+
+SECTION 4: ADMIN CONTROL (Case Status)
+-------------------------------------------------------------------
+[TC-13] Close a Case
+   ACTION: Admin > Manage Case > Enter ID "CASE-101" > Set to CLOSED.
+   EXPECT: Success message. History shows "CASE-101 [CLOSED]".
+
+[TC-14] Blocked Officer Entry
+   ACTION: Officer logs in > Tries to add update for "CASE-101".
+   EXPECT: Error: "Access Denied: CASE CLOSED".
+
+
+SECTION 5: DISASTER RECOVERY (Self-Healing)
+-------------------------------------------------------------------
+[TC-15] Restore Deleted File
+   ACTION: 
+     1. Ensure [TC-12] is active (File is deleted/missing).
+     2. Click "Attempt Restore" on the warning popup.
+   EXPECT: "Success: System Restored". The file reappears in the folder.
+
+[TC-16] Restore Corrupt Log
+   ACTION: Open 'evidence_log.txt', delete a line, save. Run Verify > Restore.
+   EXPECT: Log file is repaired. Verify now says "Secure".
+
+
+SECTION 6: REPORTING
+-------------------------------------------------------------------
+[TC-17] PDF Generation
+   ACTION: Admin > Export PDF > Enter ID.
+   EXPECT: A neatly formatted PDF is created in the folder. Details do not overlap.
+
+[TC-18] Officer List
+   ACTION: Admin > View All Officers.
+   EXPECT: A clean table opens listing IDs (1, 2, 3...) and Names.
