@@ -3,7 +3,7 @@ from encryption import encrypt_data, decrypt_data, verify_password, hash_passwor
 
 OFFICERS_FILE = "officers.txt"
 
-# --- NEW: STANDARD STATUS LIST ---
+# Standard list of allowed evidence status values
 STATUS_OPTIONS = [
     "COLLECTED (At Scene)",
     "IN TRANSIT",
@@ -13,8 +13,9 @@ STATUS_OPTIONS = [
     "DISPOSED / RELEASED"
 ]
 
+
 def load_officers():
-    """Load officer credentials from text file."""
+    # Load officer usernames and hashed passwords from file
     officers = {}
     try:
         with open(OFFICERS_FILE, "r") as f:
@@ -29,8 +30,9 @@ def load_officers():
         print("⚠️ Officers file not found. No one can log in yet.")
     return officers
 
+
 def officer_login(officers):
-    """Handle officer login logic."""
+    # Authenticate officer using stored credentials
     username = input("Officer username: ")
     password = input("Officer password: ")
     if username in officers and verify_password(officers[username], password):
@@ -40,11 +42,12 @@ def officer_login(officers):
         print("❌ Invalid username or password!")
         return None
 
+
 def register_officer(officers):
-    """Admin function to add a new officer safely."""
+    # Admin-only function to register a new officer
     print("\n--- Register New Officer ---")
     username = input("Enter new username: ")
-    
+
     if username in officers:
         print(f"❌ Error: Officer '{username}' already exists!")
         return
@@ -60,8 +63,9 @@ def register_officer(officers):
     except Exception as e:
         print(f"❌ Error saving officer: {e}") 
 
+
 def view_officers(officers):
-    """Display a list of all registered officers."""
+    # Display all registered officers
     print("\n--- Registered Officers ---")
     if not officers:
         print("No officers found.")
@@ -70,11 +74,12 @@ def view_officers(officers):
             print(f"👮 Officer: {username}")
     print("---------------------------")
 
+
 def delete_officer(officers):
-    """Admin function to remove an officer."""
+    # Admin-only function to delete an officer account
     print("\n--- Delete Officer ---")
     username = input("Enter username to DELETE: ")
-    
+
     if username not in officers:
         print(f"❌ Error: Officer '{username}' does not exist.")
         return
@@ -87,20 +92,20 @@ def delete_officer(officers):
     del officers[username]
 
     try:
-        with open(OFFICERS_FILE, "w") as f: 
+        with open(OFFICERS_FILE, "w") as f:
             for user, hashed_pw in officers.items():
                 f.write(f"{user}|{hashed_pw}\n")
         print(f"✅ Officer '{username}' deleted successfully.")
     except Exception as e:
         print(f"❌ Error updating file: {e}")
 
-# --- NEW FUNCTION: GET STATUS CHOICE ---
+
 def get_status_choice():
-    """Helper to let user pick a status from the list."""
+    # Allow user to select a status from predefined list
     print("\n--- Select Current Status ---")
     for i, status in enumerate(STATUS_OPTIONS, 1):
         print(f"{i}. {status}")
-    
+
     while True:
         try:
             choice = int(input("Enter status number: "))
@@ -110,12 +115,13 @@ def get_status_choice():
         except ValueError:
             print("❌ Please enter a number.")
 
+
 def search_evidence(bc):
-    """Search the blockchain for a specific keyword."""
+    # Search blockchain entries for a keyword or evidence ID
     print("\n--- 🔍 Search Evidence History ---")
     query = input("Enter Evidence ID or keyword to search: ")
     print(f"\nSearching for '{query}'...")
-    
+
     found_count = 0
     for block in bc.chain:
         try:
@@ -127,51 +133,41 @@ def search_evidence(bc):
                 found_count += 1
         except Exception:
             continue
-            
+
     if found_count == 0:
         print(f"❌ No records found containing '{query}'.")
     else:
         print(f"📈 Total found: {found_count} entries.")
 
-# --- NEW FUNCTION: CHECK CURRENT STATUS ---
+
 def check_current_status(bc):
-    """Find the VERY LAST entry for an item to see where it is now."""
+    # Find the most recent status update for a specific evidence item
     print("\n--- 📍 Check Current Status ---")
     evidence_id = input("Enter Evidence ID to locate: ")
-    
+
     last_known_entry = None
     last_known_time = None
-    
-    # Scan chain from beginning to end
+
+    # Traverse blockchain to find latest matching entry
     for block in bc.chain:
         try:
             decrypted = decrypt_data(block.data)
-            # We look for the exact ID to be sure
             if f"'{evidence_id}'" in decrypted:
                 last_known_entry = decrypted
                 last_known_time = block.timestamp
         except:
             continue
-            
+
     if last_known_entry:
         print(f"\n🔎 STATUS REPORT FOR: {evidence_id}")
         print(f"🕒 Last Updated: {last_known_time}")
         print(f"📝 Latest Log: {last_known_entry}")
-        
-        # Try to extract just the status part for a clean look
-        if "Status:" in last_known_entry:
-            # Simple string parsing to grab the status
-            parts = last_known_entry.split("Status:")
-            if len(parts) > 1:
-                status_part = parts[1].split("|")[0].strip() # Assuming we use | as separator or just end of line
-                # But our format is "Details... Status: [STATUS]"
-                # Let's just print the whole line, it's safer.
-                pass
     else:
         print(f"❌ Evidence '{evidence_id}' not found in the chain.")
 
+
 def evidence_exists(bc, evidence_name):
-    """Check if evidence_name exists in any previous blocks"""
+    # Check whether evidence already exists in blockchain
     for block in bc.chain:
         try:
             decrypted = decrypt_data(block.data)
@@ -180,6 +176,7 @@ def evidence_exists(bc, evidence_name):
         except:
             continue
     return False
+
 
 def main():
     bc = Blockchain()
@@ -198,35 +195,39 @@ def main():
         print("7. View All Officers")
         print("8. Delete Officer")
         print("9. Search Evidence")
-        print("10. Check Current Status") # <--- NEW OPTION
+        print("10. Check Current Status")
 
         choice = input("Enter choice (1-10): ")
 
-        if choice == "1":  
+        if choice == "1":
             officer = officer_login(officers)
-            if not officer: continue
+            if not officer:
+                continue
 
             evidence_name = input("Enter Evidence Name/ID: ")
             if evidence_exists(bc, evidence_name):
                 print(f"❌ Evidence '{evidence_name}' already exists! Use a unique ID.")
-                bc.add_audit_block(f"Duplicate attempt to create evidence '{evidence_name}' by Officer {officer}")
+                bc.add_audit_block(
+                    f"Duplicate attempt to create evidence '{evidence_name}' by Officer {officer}"
+                )
                 continue
 
             details = input("Enter details: ")
-            
-            # --- NEW: ASK FOR STATUS ---
             status = get_status_choice()
-            
-            # Update format to include Status
-            entry = f"New Evidence '{evidence_name}' by Officer {officer}. Status: [{status}]. Details: {details}"
-            
+
+            entry = (
+                f"New Evidence '{evidence_name}' by Officer {officer}. "
+                f"Status: [{status}]. Details: {details}"
+            )
+
             encrypted_entry = encrypt_data(entry)
             bc.add_block(encrypted_entry)
             print("✅ Entry logged successfully!")
 
-        elif choice == "2":  
+        elif choice == "2":
             officer = officer_login(officers)
-            if not officer: continue
+            if not officer:
+                continue
 
             evidence_name = input("Enter Evidence Name/ID: ")
             if not evidence_exists(bc, evidence_name):
@@ -234,17 +235,18 @@ def main():
                 continue
 
             details = input("Enter details: ")
-            
-            # --- NEW: ASK FOR STATUS ---
             status = get_status_choice()
-            
-            entry = f"Handling Event for '{evidence_name}' by Officer {officer}. Status: [{status}]. Details: {details}"
-            
+
+            entry = (
+                f"Handling Event for '{evidence_name}' by Officer {officer}. "
+                f"Status: [{status}]. Details: {details}"
+            )
+
             encrypted_entry = encrypt_data(entry)
             bc.add_block(encrypted_entry)
             print("✅ Entry logged successfully!")
 
-        elif choice == "3":  
+        elif choice == "3":
             password = input("Enter system password to view history: ")
             if password != SYSTEM_PASSWORD:
                 print("❌ Incorrect system password!")
@@ -258,7 +260,7 @@ def main():
                 except Exception as e:
                     print(f"Block {block.index} | {block.timestamp} | ERROR decrypting block: {e}")
 
-        elif choice == "4":  
+        elif choice == "4":
             print("\n🔍 Verifying blockchain integrity...")
             bc.verify_chain()
 
@@ -282,7 +284,7 @@ def main():
                 delete_officer(officers)
             else:
                 print("❌ Access Denied: Wrong System Password.")
-        
+
         elif choice == "9":
             password = input("Enter system password to search: ")
             if password != SYSTEM_PASSWORD:
@@ -290,10 +292,7 @@ def main():
                 continue
             search_evidence(bc)
 
-        # --- NEW OPTION 10 LOGIC ---
         elif choice == "10":
-             # We allow checking status without system password? 
-             # Usually Status is public info in a station, but let's secure it to be safe.
             password = input("Enter system password to check status: ")
             if password != SYSTEM_PASSWORD:
                 print("❌ Incorrect system password!")
@@ -302,6 +301,7 @@ def main():
 
         else:
             print("❌ Invalid choice. Please enter 1-10.")
+
 
 if __name__ == "__main__":
     main()
