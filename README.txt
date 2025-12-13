@@ -1,17 +1,18 @@
 ===================================================================
    EVIDENCECHAIN PRO - SECURE EVIDENCE MANAGEMENT SYSTEM
-   Final Year Project (FYP) - Computer Science
+   Information Security Project - Computer Science
 ===================================================================
 
 [1] SYSTEM OVERVIEW
 -------------------
-EvidenceChain Pro is a secure, blockchain-based system for tracking 
+EvidenceChain Pro is a secure, blockchain-based system for tracking
 criminal evidence. It ensures Chain of Custody using:
-  * AES-256 Encryption (Data Privacy)
-  * SHA-256 Hashing (Blockchain Integrity)
-  * RSA Digital Signatures (Officer Authentication)
-  * Digital Locker (File Tampering Detection)
-  * Self-Healing Recovery (Disaster Backup System)
+
+- AES-256 Encryption (Data Privacy)
+- SHA-256 Hashing (Blockchain Integrity)
+- RSA Digital Signatures (Officer Authentication)
+- Digital Locker (File Tampering Detection)
+- Self-Healing Recovery (Disaster Backup System)
 
 [2] INSTALLATION
 ----------------
@@ -30,23 +31,23 @@ criminal evidence. It ensures Chain of Custody using:
 1. The system starts with an empty database.
 2. Login is NOT possible initially.
 3. Click "6. Register New Officer" in the Admin Panel.
-4. Create your first account (e.g., username: 'admin').
+4. Create your first account (e.g., username: admin).
    - You will be asked to save a Private Key (.pem file).
-   - Save this to a USB drive or a safe folder.
+   - Save this to a USB drive or a secure folder.
 5. Use this account to log in to the Officer Panel.
 
 [5] KEY FEATURES
 ----------------
-- **Log Evidence:** Securely add data. Requires USB Key to sign.
-- **Verify Integrity:** Detects if logs or files are edited/deleted.
-- **Disaster Recovery:** Restores deleted data from hidden backups.
-- **Case Status:** Admins can LOCK cases to prevent further edits.
-- **PDF Report:** Generates court-ready chain of custody documents.
+- Log Evidence: Securely add data. Requires USB Key to sign.
+- Verify Integrity: Detects if logs or files are edited or deleted.
+- Disaster Recovery: Restores deleted data from hidden backups.
+- Case Status: Admins can lock cases to prevent further edits.
+- PDF Report: Generates court-ready chain of custody documents.
 
 [6] DEFAULT PASSWORDS
 ---------------------
-- Admin Panel Actions require the SYSTEM PASSWORD:
+- Admin Panel actions require the system password:
   Password: information123
-  (This can be changed in 'encryption.py' environment variables).
+  (This can be changed in encryption.py environment variables)
 
 ===================================================================
