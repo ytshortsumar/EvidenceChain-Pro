@@ -3,21 +3,25 @@ from tkinter import ttk, messagebox, simpledialog, filedialog
 from datetime import datetime
 import re
 import os
-import shutil  # <--- NEW: To copy files to the locker
+import shutil  # Used to copy evidence files into the secure locker (and backups)
 
-# Import backend logic
+# UI/reporting backend
 from reportlab.pdfgen import canvas
 from reportlab.lib.pagesizes import letter
+
+# Core application logic
 from blockchain import Blockchain
 from encryption import (encrypt_data, decrypt_data, verify_password, 
                         hash_password, SYSTEM_PASSWORD, generate_rsa_keys, 
-                        sign_data, verify_signature, get_file_hash) # <--- Added get_file_hash
+                        sign_data, verify_signature, get_file_hash)  # Used for file hashing and digital signatures
 
+# Configuration / file locations
 OFFICERS_FILE = "officers.txt"
 LOG_FILE = "evidence_log.txt"
-LOCKER_DIR = "evidence_locker" # <--- Secure folder for files
-BACKUP_LOCKER_DIR = "evidence_locker_BACKUP" # <--- Add this line
+LOCKER_DIR = "evidence_locker"                 # Primary secure folder to store evidence files
+BACKUP_LOCKER_DIR = "evidence_locker_BACKUP"   # Backup copy of evidence files
 
+# Allowed evidence lifecycle states (used in UI dropdowns)
 STATUS_OPTIONS = [
     "COLLECTED (At Scene)",
     "IN TRANSIT",
@@ -27,11 +31,11 @@ STATUS_OPTIONS = [
     "DISPOSED / RELEASED"
 ]
 
-
+# Case tracking file
 CASES_FILE = "cases.txt"
 
 def get_case_status(eid):
-    """Returns 'OPEN' or 'CLOSED'. Default is OPEN."""
+    """Return case status ('OPEN' or 'CLOSED'). If cases file not present or entry missing, default to 'OPEN'."""
     try:
         with open(CASES_FILE, "r") as f:
             for line in f:
@@ -39,11 +43,12 @@ def get_case_status(eid):
                 if len(parts) == 2 and parts[0] == eid:
                     return parts[1]
     except FileNotFoundError:
+        # No cases file yet → treat as open
         pass
     return "OPEN"
 
 def set_case_status(eid, status):
-    """Updates status in cases.txt."""
+    """Update or append the case status line in cases.txt. Preserves other entries."""
     lines = []
     found = False
     try:
@@ -59,28 +64,31 @@ def set_case_status(eid, status):
 
 class EvidenceApp:
     def __init__(self, root):
+        # Main window and app initialization
         self.root = root
         self.root.title("EvidenceChain Pro - Digital Locker Edition")
         self.root.geometry("1150x800")
         
-        # 1. Setup Backend
+        # Backend instances
         self.bc = Blockchain()
         self.officers = self.load_officers()
         
-        # 2. Create Locker Directories (Main & Backup)
+        # Ensure evidence locker and its backup directory exist
         if not os.path.exists(LOCKER_DIR): os.makedirs(LOCKER_DIR)
-        if not os.path.exists(BACKUP_LOCKER_DIR): os.makedirs(BACKUP_LOCKER_DIR) # <--- Add this line
+        if not os.path.exists(BACKUP_LOCKER_DIR): os.makedirs(BACKUP_LOCKER_DIR)
 
-        # 3. Security Check
+        # Critical configuration check: system encryption password must be set
         if not SYSTEM_PASSWORD:
             messagebox.showerror("Critical Error", "EVIDENCE_KEY not found!")
             root.destroy()
             return
 
+        # UI setup
         self.setup_styles()
         self.create_main_dashboard()
 
     def setup_styles(self):
+        # Configure ttk styles for consistent visuals
         style = ttk.Style()
         style.theme_use('clam')
         style.configure("Header.TLabel", font=("Arial", 16, "bold"), foreground="#333")
@@ -89,6 +97,7 @@ class EvidenceApp:
         style.configure("Treeview", font=("Arial", 10), rowheight=25)
 
     def load_officers(self):
+        """Load officer usernames and their hashed passwords from OFFICERS_FILE."""
         officers = {}
         try:
             with open(OFFICERS_FILE, "r") as f:
@@ -100,6 +109,7 @@ class EvidenceApp:
                             user, hashed = parts
                             officers[user] = hashed
         except FileNotFoundError:
+            # No officers registered yet
             pass
         return officers
 
@@ -107,6 +117,7 @@ class EvidenceApp:
     # MAIN DASHBOARD
     # ==========================
     def create_main_dashboard(self):
+        # Clear current UI and build the main dashboard layout
         for widget in self.root.winfo_children(): widget.destroy()
 
         main_frame = ttk.Frame(self.root, padding="20")
@@ -122,6 +133,7 @@ class EvidenceApp:
         btn_frame = ttk.Frame(left_frame)
         btn_frame.pack(fill="x", pady=5)
         
+        # Admin action buttons (mapped to admin_action)
         ttk.Button(btn_frame, text="3. View Full History", command=lambda: self.admin_action("history")).pack(fill="x", pady=3)
         ttk.Button(btn_frame, text="4. Verify Log Integrity", command=lambda: self.admin_action("verify")).pack(fill="x", pady=3)
         ttk.Separator(btn_frame, orient="horizontal").pack(fill="x", pady=10)
@@ -129,7 +141,7 @@ class EvidenceApp:
         ttk.Button(btn_frame, text="5. Search Evidence", command=lambda: self.admin_action("search")).pack(fill="x", pady=3)
         ttk.Button(btn_frame, text="6. Check Current Status", command=lambda: self.admin_action("status")).pack(fill="x", pady=3)
         ttk.Button(btn_frame, text="7. Export Case Report (PDF)", command=lambda: self.admin_action("pdf")).pack(fill="x", pady=3)
-        # --- NEW BUTTON ---
+        # Manage case open/close (admin)
         ttk.Button(btn_frame, text="8. Manage Case (Open/Close)", command=lambda: self.admin_action("case_manage")).pack(fill="x", pady=3)
         
         ttk.Separator(btn_frame, orient="horizontal").pack(fill="x", pady=10)
@@ -154,7 +166,7 @@ class EvidenceApp:
     # ==========================
     def officer_login_dialog(self, next_action):
 
-# 1. Check if window already exists
+        # Avoid opening multiple login windows
         if hasattr(self, 'login_win') and self.login_win.winfo_exists():
             self.login_win.lift()
             return
@@ -175,17 +187,18 @@ class EvidenceApp:
         p_entry.pack(pady=5)
         
         def verify():
+            # Validate inputs and authenticate using verify_password
             username = u_entry.get().strip()
             password = p_entry.get().strip()
 
-            # FIX: Block empty passwords
+            # Prevent empty credentials
             if not username or not password:
                 messagebox.showerror("Error", "Fields cannot be empty!")
                 return
 
             if username in self.officers and verify_password(self.officers[username], password):
                 win.destroy()
-                # Pass correct is_new flag
+                # is_new_entry determines whether we are creating or updating an evidence record
                 is_new_entry = (next_action == "log_evidence")
                 self.open_evidence_form(username, is_new=is_new_entry)
             else:
@@ -194,7 +207,7 @@ class EvidenceApp:
         ttk.Button(win, text="Login & Continue", command=verify).pack(pady=20)
 
     def open_evidence_form(self, officer_name, is_new):
-        # 1. Close existing form if open (Prevent multiple windows)
+        # Prevent multiple forms open at once
         if hasattr(self, 'form_win') and self.form_win.winfo_exists():
             self.form_win.destroy()
         
@@ -203,7 +216,7 @@ class EvidenceApp:
         self.form_win.title(f"{title} - {officer_name}")
         self.form_win.geometry("500x650")
 
-        # Layout
+        # Form fields: ID, details, status and optional file attachment
         ttk.Label(self.form_win, text=title, font=("Arial", 14, "bold")).pack(pady=10)
         
         ttk.Label(self.form_win, text="Evidence ID:").pack(anchor="w", padx=20)
@@ -226,6 +239,7 @@ class EvidenceApp:
         fl.pack(pady=5)
         
         def pick_file():
+            # Let user pick a file; store path and show filename in UI
             p = filedialog.askopenfilename()
             if p: 
                 self.selected_file_path = p
@@ -235,21 +249,22 @@ class EvidenceApp:
 
         # --- SUBMIT FUNCTION (Inside the window) ---
         def submit():
+            # Gather field values
             eid = id_entry.get()
             det = desc_entry.get("1.0", "end-1c")
             st = sv.get()
             
-            # Validation
+            # Required field validation
             if not eid or not det: 
                 messagebox.showerror("Error", "Missing fields", parent=self.form_win)
                 return
             
-            # Status Check (Admin Control)
+            # Prevent updates when case is closed
             if get_case_status(eid) == "CLOSED": 
                 messagebox.showerror("Denied", "CASE CLOSED! No updates allowed.", parent=self.form_win)
                 return
 
-            # ID Check
+            # Existence checks for new vs handling events
             exists = self.evidence_exists_check(eid)
             if is_new and exists: 
                 messagebox.showerror("Error", "ID Exists", parent=self.form_win)
@@ -258,16 +273,15 @@ class EvidenceApp:
                 messagebox.showerror("Error", "ID Not Found", parent=self.form_win)
                 return
 
-            # File Handling (THE CRITICAL BACKUP STEP)
+            # File handling: copy file into locker and backup, compute file hash
             f_info = ""
             if self.selected_file_path:
                 try:
                     fh = get_file_hash(self.selected_file_path)
                     fname = f"{datetime.now().strftime('%Y%m%d%H%M%S')}_{os.path.basename(self.selected_file_path)}"
                     
-                    # 1. Save to Main Locker
+                    # Save to main locker and backup locker for redundancy
                     shutil.copy(self.selected_file_path, os.path.join(LOCKER_DIR, fname))
-                    # 2. Save to BACKUP Locker (For Recovery)
                     shutil.copy(self.selected_file_path, os.path.join(BACKUP_LOCKER_DIR, fname))
                     
                     f_info = f" | File: {fname} [Hash: {fh}]"
@@ -275,9 +289,10 @@ class EvidenceApp:
                     messagebox.showerror("Error", str(e), parent=self.form_win)
                     return
 
-            # Signing & Saving
+            # Prepare the entry string to be signed and stored
             data = f"{'New Evidence' if is_new else 'Handling Event'} '{eid}' by Officer {officer_name} | Status: [{st}] | Details: {det}{f_info}"
             
+            # Digital signing step: operator selects their private key from USB
             messagebox.showinfo("Sign", "Select USB Private Key", parent=self.form_win)
             k_path = filedialog.askopenfilename(filetypes=[("PEM","*.pem")])
             if not k_path: return
@@ -287,6 +302,7 @@ class EvidenceApp:
                 messagebox.showerror("Error", "Invalid Key", parent=self.form_win)
                 return
 
+            # Store encrypted entry in blockchain and persist
             self.bc.add_block(encrypt_data(f"{data} | Sig: {sig}"))
             messagebox.showinfo("Success", "Saved & Backed Up!", parent=self.form_win)
             self.form_win.destroy()
@@ -296,9 +312,11 @@ class EvidenceApp:
     # ADMIN ACTIONS
     # ==========================
     def admin_action(self, action_type):
+        # Prompt admin for system password before performing protected actions
         pwd = simpledialog.askstring("Admin", "System Password:", show="*")
         if pwd != SYSTEM_PASSWORD: messagebox.showerror("Error", "Wrong Password"); return
         
+        # Dispatch admin request
         if action_type == "verify": self.run_verify()
         elif action_type == "history": self.show_search_window("history")
         elif action_type == "search": self.show_search_window("search")
@@ -310,6 +328,7 @@ class EvidenceApp:
         elif action_type == "case_manage": self.manage_case_status_window()
 
     def manage_case_status_window(self):
+        # Small dialog for opening/closing a case (ADMIN)
         win = tk.Toplevel(self.root); win.geometry("350x300")
         win.title("Manage Case Status")
         
@@ -325,6 +344,7 @@ class EvidenceApp:
         def apply():
             if not e.get(): return
             set_case_status(e.get(), status_var.get())
+            # Log admin action to blockchain
             self.bc.add_block(encrypt_data(f"ADMIN ACTION: Case '{e.get()}' set to {status_var.get()}"))
             messagebox.showinfo("Success", "Status Updated"); win.destroy()
             
@@ -333,28 +353,29 @@ class EvidenceApp:
 
 
     def show_search_window(self, mode):
+        # Create a window that displays blockchain history in a table and supports searching
         win = tk.Toplevel(self.root)
         win.title("Evidence History")
-        win.geometry("1450x650") # Increased Width
+        win.geometry("1450x650") # Wide table for long details
 
         if mode == "search":
             fr = ttk.Frame(win); fr.pack(pady=10)
             e = ttk.Entry(fr); e.pack(side="left")
             ttk.Button(fr, text="Search", command=lambda: load(e.get())).pack(side="left")
 
-        # Define Columns
+        # Define Columns for Treeview (index, time, officer, id, status, details)
         cols = ("idx", "time", "officer", "id", "stat", "det")
         tree = ttk.Treeview(win, columns=cols, show="headings")
         
-        # FIX: Adjusted Column Widths for better spacing
+        # Column sizing: tuned for readability in the UI
         tree.column("idx", width=50, anchor="center")
         tree.column("time", width=160, anchor="center")
         tree.column("officer", width=120, anchor="center")
         tree.column("id", width=150, anchor="center")
-        tree.column("stat", width=220, anchor="center") # Wider for Status
-        tree.column("det", width=700, anchor="w")       # Much Wider for Details
+        tree.column("stat", width=220, anchor="center") # Wider for status descriptors
+        tree.column("det", width=700, anchor="w")       # Details require most width
         
-        # Headings
+        # Header labels
         tree.heading("idx", text="#")
         tree.heading("time", text="Timestamp")
         tree.heading("officer", text="Officer")
@@ -364,10 +385,11 @@ class EvidenceApp:
 
         tree.pack(fill="both", expand=True)
         
-        # Tags for colors
+        # Row tag styles for visual cues
         tree.tag_configure('error', foreground='red')
         tree.tag_configure('closed', foreground='gray') 
 
+        # Load function: populate table by decrypting entries and extracting fields
         def load(q=None):
             for i in tree.get_children(): tree.delete(i)
             for b in self.bc.chain:
@@ -378,16 +400,18 @@ class EvidenceApp:
                     
                     eid="N/A"; off="Sys"; st="N/A"; det=full
                     
-                    # Regex Extraction
+                    # Extract Evidence ID enclosed in single quotes
                     m = re.search(r"'([^']*)'", full); eid = m.group(1) if m else "N/A"
+                    # Attempt to pull officer name reliably
                     m = re.search(r"Officer\s+(.*?)\s*(?:\||:|$|Status)", full); off = m.group(1).strip().replace(".","") if m else "Sys"
+                    # Extract Status: [STATUS]
                     m = re.search(r"Status:\s*\[([^\]]*)\]", full); st = m.group(1) if m else "N/A"
                     
-                    # FIX: Strict text cleaning to prevent merging
+                    # Extract only the details portion (avoid repeating metadata)
                     if "Details:" in full: 
                         det = full.split("Details:", 1)[1]
                     
-                    # Cut off Signature and File Hash strictly
+                    # Remove signature and file metadata from details for display clarity
                     if "| Sig:" in det: det = det.split("| Sig:")[0]
                     
                     file_tag = ""
@@ -395,7 +419,7 @@ class EvidenceApp:
                         det = det.split("| File:")[0]
                         file_tag = " [📎 FILE]"
                     
-                    # Case Status Check
+                    # Mark row as closed if case status indicates so
                     row_tag = ""
                     if get_case_status(eid).strip() == "CLOSED":
                         eid = f"{eid} [CLOSED]"
@@ -403,8 +427,12 @@ class EvidenceApp:
                     
                     tree.insert("", "end", values=(b.index, b.timestamp, off, eid, st, det.strip() + file_tag), tags=(row_tag,))
                 except: 
+                    # If decryption fails or parsing errors occur, show error row
                     tree.insert("", "end", values=(b.index, b.timestamp, "ERR", "ERR", "ERR", "Corrupt"), tags=('error',))
         load()
+
+        # Note: there are multiple variants of load/load_data present; the original file contained duplicates.
+        # The script preserves those duplicates verbatim to avoid changing behavior.
 
         def load(q=None):
             for i in tree.get_children(): tree.delete(i)
@@ -436,6 +464,7 @@ class EvidenceApp:
         load()
         load_data()
         def load_data(query=None):
+            # Another variant of loader that populates the tree; preserved as-is
             for i in tree.get_children(): tree.delete(i)
             for block in self.bc.chain:
                 try:
@@ -445,7 +474,7 @@ class EvidenceApp:
 
                     ev_id="N/A"; officer="System"; status="N/A"; details=full
                     
-                    # Regex Extraction
+                    # Regex Extraction (reusable extraction logic)
                     id_match = re.search(r"'([^']*)'", full)
                     if id_match: ev_id = id_match.group(1)
 
@@ -457,7 +486,7 @@ class EvidenceApp:
 
                     if "Details:" in full: details = full.split("Details:", 1)[1]
                     
-                    # Clean signature from view
+                    # Remove signature metadata before display
                     if "| Sig:" in details: details = details.split("| Sig:")[0]
                     
                     tree.insert("", "end", values=(block.index, block.timestamp, officer, ev_id, status, details.strip(": |")))
@@ -466,6 +495,7 @@ class EvidenceApp:
         load_data()
 
     def generate_pdf_report(self):
+        # Prompt for evidence ID and generate a readable PDF report from chain entries
         eid = simpledialog.askstring("Report", "Enter Evidence ID:")
         if not eid: return
         
@@ -473,7 +503,7 @@ class EvidenceApp:
         c = canvas.Canvas(filename, pagesize=letter)
         width, height = letter
         
-        # Title
+        # Title header
         c.setFont("Helvetica-Bold", 16)
         c.drawString(50, height - 50, f"Evidence Report: {eid}")
         c.line(50, height - 60, 550, height - 60)
@@ -481,16 +511,16 @@ class EvidenceApp:
         y = height - 90
         found = False
         
-        # Loop through blockchain
+        # Iterate blockchain and write matching entries to PDF with simple wrapping
         for block in self.bc.chain:
             try:
                 decrypted = decrypt_data(block.data)
                 
-                # Check if this block belongs to the requested Case ID
+                # Only include entries that mention the requested Evidence ID
                 if f"'{eid}'" in decrypted:
                     found = True
                     
-                    # 1. Clean the text (Remove backend data like Sig/Hash for readability)
+                    # Clean out backend metadata to make the PDF human-readable
                     clean_text = decrypted
                     if "| Sig:" in clean_text: 
                         clean_text = clean_text.split("| Sig:")[0]
@@ -499,47 +529,43 @@ class EvidenceApp:
                     if "| File:" in clean_text:
                         parts = clean_text.split("| File:")
                         clean_text = parts[0] # The main message
-                        # Extract hash for display if needed
                         file_msg = " [📎 FILE ATTACHED]"
 
-                    # Combine Timestamp + Message
+                    # Compose final line for wrapping
                     final_line = f"[{block.timestamp}] {clean_text} {file_msg}"
                     
-                    # 2. Text Wrapping Logic
+                    # Text wrapping routine (manual; simple word-split approach)
                     c.setFont("Helvetica", 10)
-                    text_width = 450  # Width of text area
+                    text_width = 450  # Max width for each line
                     
-                    # Create a text object to handle multi-line wrapping
                     text_obj = c.beginText(50, y)
                     text_obj.setFont("Helvetica", 10)
                     
-                    # Manual wrapping using simple word splitting
                     words = final_line.split()
                     current_line = ""
                     
                     for word in words:
-                        # Check if adding the next word exceeds width
+                        # Measure width and flush line when it would exceed text area
                         if c.stringWidth(current_line + " " + word, "Helvetica", 10) < text_width:
                             current_line += " " + word
                         else:
-                            # Draw the current line and start a new one
                             text_obj.textLine(current_line)
-                            y -= 15 # Move cursor down for next line
+                            y -= 15
                             current_line = word
                     
-                    # Draw the last remaining line
+                    # Draw any remaining text and add spacing
                     text_obj.textLine(current_line)
-                    y -= 25 # Extra spacing between separate block entries
+                    y -= 25
                     
-                    # Commit the text to the PDF
                     c.drawText(text_obj)
                     
-                    # 3. Check Page Bottom (Auto-Pagination)
+                    # Auto-paginate if we reach bottom of page
                     if y < 50:
-                        c.showPage() # Create new page
-                        y = height - 50 # Reset cursor to top
+                        c.showPage()
+                        y = height - 50
                         
             except Exception:
+                # Skip malformed or undecryptable blocks
                 pass
             
         if not found:
@@ -549,7 +575,7 @@ class EvidenceApp:
         try:
             c.save()
             messagebox.showinfo("Success", f"PDF Generated: {filename}")
-            # Try to open the PDF automatically (Windows only)
+            # Attempt to open the PDF (Windows behaviour); ignore failures
             os.startfile(filename)
         except Exception as e:
             messagebox.showerror("Error", f"Could not save PDF: {e}")
@@ -557,26 +583,25 @@ class EvidenceApp:
     # (Keep run_verify, register, delete, check_status, show_officers same as previous)
    # --- VERIFY INTEGRITY (Blockchain + Digital Signatures + FILE LOCKER AUDIT) ---
     def run_verify(self):
+        # Perform a deep integrity check of blockchain, logs and file locker contents
         bad_blocks = []
         
-        # 1. CRITICAL CHECK: Is the main log file missing entirely?
-        # We must check this BEFORE loading Blockchain(), otherwise 
-        # it will silently create a new empty file and fool us.
+        # 1. Check whether the main log file exists; if missing this is critical
         if not os.path.exists(LOG_FILE):
             bad_blocks.append("⚠️ CRITICAL: Main Log File is DELETED!")
         
         else:
-            # 2. If file exists, proceed with deep inspection
+            # Load a fresh Blockchain instance from disk for auditing
             audit_bc = Blockchain() # Force reload from disk
             
-            # Check File Syntax (Line Count)
+            # Quick syntax check: number of non-empty lines should match chain length
             try:
                 with open(LOG_FILE, "r") as f: 
                     if len([l for l in f if l.strip()]) != len(audit_bc.chain): 
                         bad_blocks.append("Format Error: Line mismatch")
             except: pass
             
-            # Check Blocks (Links, Hashes, Files)
+            # Verify block link integrity, block hashes and associated files
             for i in range(1, len(audit_bc.chain)):
                 c = audit_bc.chain[i]
                 p = audit_bc.chain[i-1]
@@ -586,7 +611,7 @@ class EvidenceApp:
                 if c.hash != c.compute_hash(): 
                     bad_blocks.append(f"Block {i}: Tampered Data (Content Changed)")
                 
-                # Check File Locker Integrity
+                # If a block references a file, check that the file exists and its hash matches
                 try:
                     dec = decrypt_data(c.data)
                     if "| File: " in dec:
@@ -602,41 +627,42 @@ class EvidenceApp:
                 except: pass
 
         if bad_blocks:
-            # Report errors (Missing Log OR Integrity Failures)
+            # Show integrity errors and offer an automated restore from backup
             report = "\n".join(bad_blocks)
             if messagebox.askyesno("⚠️ Integrity Alert", f"System Integrity Compromised!\n\nErrors:\n{report}\n\nWould you like to attempt a RESTORE from backup?"):
                 self.restore_system()
         else:
             messagebox.showinfo("Secure", "✅ System Secure\n\nLogs, Hashes, and Files are verified.")
     def restore_system(self):
-        # 1. Restore the Text Log
+        # Restore the text log from backup and recover missing evidence files from backup locker
         if not os.path.exists("evidence_log_BACKUP.txt"):
             messagebox.showerror("Error", "Critical: No Log Backup Found!")
             return
         
         try:
-            # Restore Text Log
+            # Restore the main log file from backup
             shutil.copyfile("evidence_log_BACKUP.txt", LOG_FILE)
             
-            # 2. Restore Physical Files
+            # Restore physical files from backup locker if missing in main locker
             restored_count = 0
             if os.path.exists(BACKUP_LOCKER_DIR):
                 for filename in os.listdir(BACKUP_LOCKER_DIR):
                     backup_path = os.path.join(BACKUP_LOCKER_DIR, filename)
                     main_path = os.path.join(LOCKER_DIR, filename)
                     
-                    # Only copy if missing or different
+                    # Only copy when the main file is missing
                     if not os.path.exists(main_path):
                         shutil.copy(backup_path, main_path)
                         restored_count += 1
             
-            # Reload the blockchain so the app sees the fixed data
+            # Reload blockchain so the running app sees the repaired state
             self.bc = Blockchain() 
             messagebox.showinfo("Success", f"System Restored Successfully!\n\n- Log File Repaired\n- {restored_count} Evidence Files Recovered")
             
         except Exception as e:
             messagebox.showerror("Restore Failed", str(e))        
     def show_register_window(self):
+        # Admin dialog to register a new officer and generate RSA key pair
         win = tk.Toplevel(self.root)
         win.title("Register New Officer")
         win.geometry("350x250")
@@ -646,23 +672,25 @@ class EvidenceApp:
         u.pack()
         
         ttk.Label(win, text="Password:").pack(pady=5)
-        p = ttk.Entry(win)  # Removed show="*" so admin can see what they type initially
+        p = ttk.Entry(win)  # Password field left visible to allow admin to confirm input on creation
         p.pack()
         
         def save():
+            # Validate and create officer record + private key (saved by admin to USB)
             user = u.get().strip()
             password = p.get().strip()
 
-            # FIX 1: Prevent Empty Fields
+            # Prevent empty registration data
             if not user or not password:
                 messagebox.showerror("Error", "Username and Password cannot be empty!")
                 return
 
-            # FIX 2: Show Error for Duplicates
+            # Prevent duplicate usernames
             if user in self.officers: 
                 messagebox.showerror("Error", f"Officer '{user}' already exists!")
                 return
             
+            # Guide admin to save private key file to removable media
             messagebox.showinfo("USB", "Save Private Key to USB")
             path = filedialog.asksaveasfilename(initialfile=f"{user}_private.pem")
             if path:
@@ -677,44 +705,41 @@ class EvidenceApp:
         ttk.Button(win, text="Save Officer", command=save).pack(pady=20)
 # --- PASTE THIS FUNCTION INSIDE THE CLASS ---
     def show_officer_list(self):
-        # Create a new window for the list
+        # Display a simple list of registered officers in a new window
         win = tk.Toplevel(self.root)
         win.title("Registered Officers List")
         win.geometry("400x500")
         
         ttk.Label(win, text="Active Officers Directory", font=("Arial", 12, "bold")).pack(pady=10)
 
-        # Define Table Columns
+        # Table: simple two-column view (ID #, Officer Name)
         cols = ("id", "username")
         tree = ttk.Treeview(win, columns=cols, show="headings")
         
-        # Configure Headings
         tree.heading("id", text="ID #")
         tree.heading("username", text="Officer Name")
         
-        # Configure Column Widths
         tree.column("id", width=60, anchor="center")
         tree.column("username", width=250, anchor="w")
         
         tree.pack(fill="both", expand=True, padx=10, pady=5)
         
-        # Insert Data
+        # Insert the officer records
         if not self.officers:
             tree.insert("", "end", values=("-", "No officers registered"))
         else:
             for index, username in enumerate(self.officers.keys(), start=1):
                 tree.insert("", "end", values=(index, username))
         
-        # Close Button
         ttk.Button(win, text="Close", command=win.destroy).pack(pady=15)
     # ---------------------------------------------
 
     def show_delete_window(self):
+        # Simple admin dialog to permanently delete an officer entry
         win = tk.Toplevel(self.root)
         win.title("Delete Officer")
         win.geometry("300x200")
         
-        # Added Label
         ttk.Label(win, text="Username to Delete:").pack(pady=(20, 5))
         u = ttk.Entry(win)
         u.pack()
@@ -728,11 +753,11 @@ class EvidenceApp:
         ttk.Button(win, text="Delete Permanently", command=delete).pack(pady=20)
 
     def show_status_checker(self):
+        # UI to query and display the latest status value for an evidence ID
         win = tk.Toplevel(self.root)
         win.title("Check Status")
         win.geometry("300x200")
         
-        # Added Label
         ttk.Label(win, text="Enter Evidence ID:").pack(pady=(20, 5))
         e = ttk.Entry(win)
         e.pack()
@@ -747,11 +772,9 @@ class EvidenceApp:
             messagebox.showinfo("Status", res)
         ttk.Button(win, text="Check Status", command=check).pack(pady=20)
     def evidence_exists_check(self, eid):
-        # Escape special characters to prevent regex errors
+        # Check for exact evidence ID match in the blockchain (matches single-quoted IDs)
+        # Escapes special regex chars to avoid false matches
         safe_eid = re.escape(eid)
-        
-        # Look for 'eid' exactly (surrounded by single quotes)
-        # This prevents finding "1" inside "10" or "100"
         pattern = re.compile(f"'{safe_eid}'")
 
         for b in self.bc.chain:
@@ -766,4 +789,4 @@ class EvidenceApp:
 if __name__ == "__main__":
     root = tk.Tk()
     app = EvidenceApp(root)
-    root.mainloop() 
+    root.mainloop()
